@@ -17,6 +17,18 @@ const hasChoice = (nodeId, target) => Boolean(byTarget(nodeId, target));
 // P0-1: яд закрывает «Последний визг».
 assert.strictEqual(ps['006-poison-fountain'].setQuest?.state, 'выполнен', 'яд должен закрывать screaming-lumps');
 
+// P0-1b: затихший фонтан открывается с площади напрямую, а яд остаётся доступен.
+const quietFountain = byTarget('H01', '006-safe');
+assert(quietFountain?.requires?.includes('Кричащие Комочки больше не опасны'), 'нет прямого перехода к затихшему фонтану');
+assert(quietFountain?.requiresNot?.includes('Я отравил фонтан кричащих комочков'), 'затихший фонтан не скрывается после отравления');
+const normalFountain = byTarget('H01', '006');
+assert(normalFountain?.requiresNot?.includes('Кричащие Комочки больше не опасны'), 'обычный фонтан виден после затихания');
+assert(normalFountain?.requiresNot?.includes('Я отравил фонтан кричащих комочков'), 'обычный фонтан виден после отравления');
+assert(hasChoice('006-safe', '006-poison-fountain'), 'у затихшего фонтана пропала возможность отравить');
+const poisonOffer = byTarget('004-rumor', 'shop-Z5');
+assert(poisonOffer, 'после вопроса о яде нет прямого перехода к покупке');
+assert(poisonOffer?.requires?.includes('Сопротивляемость звуку 5'), 'прямая покупка яда без требования сопротивляемости');
+
 // P0-2: Сердце и смерть Мальведры/Люценции.
 assert(ps['050-heart-dead']?.setQuest?.state === 'выполнен', 'нужна сдача Сердца при мёртвой Мальведре');
 assert(hasChoice('050', '050-heart-dead'), 'нет кнопки сдачи Сердца Люценции');
