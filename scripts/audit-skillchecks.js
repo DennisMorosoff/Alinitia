@@ -106,6 +106,8 @@ for (const [nodeId, node] of Object.entries(ps)) {
 // Бесплатные выборы на параграфе проверки, ведущие к тому же успеху, должны
 // закрываться той же меткой попытки. Это главный критерий, который пропустил
 // случай «Эха»: проверка была закрыта, а бесплатный обход — нет.
+// Исключение: выбор, который сам требует метку попытки, — это fail-forward
+// после провала, а не бесплатный обход до проверки.
 for (const [nodeId, node] of Object.entries(ps)) {
     if (nodeId === '_quests' || !node || typeof node !== 'object') continue;
     if (EXCEPTION_NODES.has(nodeId) || HEALING_NODES.has(nodeId)) continue;
@@ -117,7 +119,8 @@ for (const [nodeId, node] of Object.entries(ps)) {
     for (const choice of node.choices || []) {
         if (choice.skillCheck || !choice.target || !successTargets.has(choice.target)) continue;
         for (const tag of tags) {
-            assert(has(choice.requiresNot, tag),
+            const isFreeBypass = !has(choice.requiresNot, tag) && !has(choice.requires, tag);
+            assert(!isFreeBypass,
                 `${nodeId}: бесплатный выбор «${choice.text}» ведёт к тому же успеху без ${tag}`);
         }
     }

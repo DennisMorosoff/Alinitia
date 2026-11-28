@@ -101,7 +101,7 @@ alwaysApply: false
 - После изменения `data.json` запусти `node -e "JSON.parse(require('fs').readFileSync('data.json','utf8'))"`.
 - После изменения `characters.json` проверь JSON и адаптацию всех экспортов.
 - После изменения `game.js` запусти `node --check game.js`.
-- После изменения квестов, тегов, NPC, сюжетных параграфов или механик обнови в той же правке `Сценарный документ Алинитии.md`, при необходимости `AI_CONTEXT.txt` и затронутые `.cursor/rules/*.mdc` (см. `scenario-document-sync.mdc` и `docs-and-rules-sync.mdc`).
+- После изменения квестов, тегов, NPC, сюжетных параграфов или механик обнови в той же правке `STORY_WALKTHROUGH.md`, `STORY_QA_TODO.md`, `Сценарный документ Алинитии.md`, при необходимости `AI_CONTEXT.txt` и затронутые `.cursor/rules/*.mdc` (см. `story-docs-sync.mdc`, `scenario-document-sync.mdc` и `docs-and-rules-sync.mdc`).
 
 Редактор контента:
 
