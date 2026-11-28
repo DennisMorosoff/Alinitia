@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Debug · Театр Теней Алинитии</title>
-    <link rel="stylesheet" href="style.css?v=19">
+    <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body data-mode="debug">
     <div id="game-container">
@@ -33,6 +33,8 @@
             </select>
             <label for="debug-gold">Золото</label>
             <input id="debug-gold" type="number" min="0" step="1">
+            <label for="debug-reputation">Дар Ноктикулы</label>
+            <input id="debug-reputation" type="number" min="-5" max="5" step="1">
             <button id="debug-validate" type="button">Проверить граф</button>
             <output id="debug-output" aria-live="polite"></output>
             <div id="debug-state-lists"></div>
@@ -94,6 +96,6 @@
     </dialog>
 
     <script src="pathbuilder-adapter.js?v=4"></script>
-    <script src="game.js?v=39"></script>
+    <script src="game.js?v=40"></script>
 </body>
 </html>

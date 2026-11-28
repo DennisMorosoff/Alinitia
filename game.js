@@ -1,6 +1,27 @@
 // ============ СОСТОЯНИЕ ИГРЫ ============
 const STARTING_GOLD = 2000;
 const STARTING_PARAGRAPH = '000';
+const NOKTIKULA_REPUTATION_MIN = -5;
+const NOKTIKULA_REPUTATION_MAX = 5;
+const GIFT_PROFILES = {
+    harsk: { name: 'Дар Хищника', flavor: 'кровь и инстинкт' },
+    'loui-xiv': { name: 'Дар Маски', flavor: 'ложь и обаяние' },
+    korakai: { name: 'Дар Бури', flavor: 'предчувствие и свобода' }
+};
+const DEFAULT_GIFT_PROFILE = { name: 'Дар Ноктикулы', flavor: 'ваша собственная грань' };
+const LEGACY_REPUTATION_TAGS = {
+    'Я создал искусство для Ноктикулы': 1,
+    'Я совершил предательство': 1,
+    'Я устроил эстетичный хаос': 1,
+    'Я разрушил иллюзию Эвелии': 1,
+    'Я нашёл карту нитей': 1,
+    'Я опутал Мальведру интригой': 1,
+    'Я публично унизил Мальведру': 1,
+    'Я работаю с режиссёром': 1,
+    'Я наскучил Ноктикуле': -1,
+    'Я подкупил за сведения об аудиенции': -1
+};
+let pendingReputationDelta = 0;
 
 function getStartingParagraph() {
     return isCombatTestMode ? 'TEST-START' : STARTING_PARAGRAPH;
@@ -17,8 +38,91 @@ function createInitialGameState() {
         visited: [],
         flags: {},
         gold: STARTING_GOLD,
+        noktikulaReputation: 0,
+        giftModifier: 0,
         combat: null
     };
+}
+
+function clampNoktikulaReputation(value) {
+    const numeric = Math.trunc(Number(value) || 0);
+    return Math.min(NOKTIKULA_REPUTATION_MAX, Math.max(NOKTIKULA_REPUTATION_MIN, numeric));
+}
+
+function getNoktikulaReputation() {
+    return clampNoktikulaReputation(gameState.noktikulaReputation);
+}
+
+function getNoktikulaStanding(value = getNoktikulaReputation()) {
+    const reputation = clampNoktikulaReputation(value);
+    if (reputation >= 4) return { label: 'дар пылает', tone: 'high' };
+    if (reputation >= 2) return { label: 'благосклонность', tone: 'warm' };
+    if (reputation <= -4) return { label: 'дар треснул', tone: 'broken' };
+    if (reputation <= -2) return { label: 'немилость', tone: 'cold' };
+    return { label: 'равнодушие', tone: 'neutral' };
+}
+
+function getGiftProfile() {
+    return GIFT_PROFILES[gameState.characterId] || DEFAULT_GIFT_PROFILE;
+}
+
+function getGiftModifier() {
+    return Math.trunc(Number(gameState.giftModifier) || 0);
+}
+
+function calculateLegacyReputation(tags = []) {
+    const total = Object.entries(LEGACY_REPUTATION_TAGS)
+        .reduce((sum, [tag, value]) => sum + (tags.includes(tag) ? value : 0), 0);
+    return clampNoktikulaReputation(total);
+}
+
+function calculateGiftModifier(reputation = getNoktikulaReputation()) {
+    const value = clampNoktikulaReputation(reputation);
+    if (value >= 4) return 2;
+    if (value >= 2) return 1;
+    if (value <= -4) return -2;
+    if (value <= -2) return -1;
+    return 0;
+}
+
+function getGiftPowerTag(modifier = getGiftModifier()) {
+    if (modifier >= 2) return 'Дар Ноктикулы: пылает';
+    if (modifier >= 1) return 'Дар Ноктикулы: тёплый';
+    if (modifier <= -2) return 'Дар Ноктикулы: треснул';
+    if (modifier <= -1) return 'Дар Ноктикулы: остыл';
+    return 'Дар Ноктикулы: дремлет';
+}
+
+function applyReputation(delta) {
+    const numeric = Math.trunc(Number(delta) || 0);
+    if (!numeric) return 0;
+    const before = getNoktikulaReputation();
+    const after = clampNoktikulaReputation(before + numeric);
+    gameState.noktikulaReputation = after;
+    const applied = after - before;
+    if (applied) pendingReputationDelta += applied;
+    return applied;
+}
+
+function applyReputationOnce(sourceId, delta) {
+    if (!sourceId) return applyReputation(delta);
+    if (!gameState.flags || typeof gameState.flags !== 'object') gameState.flags = {};
+    if (!gameState.flags.reputationApplied || typeof gameState.flags.reputationApplied !== 'object') {
+        gameState.flags.reputationApplied = {};
+    }
+    if (gameState.flags.reputationApplied[sourceId]) return 0;
+    gameState.flags.reputationApplied[sourceId] = true;
+    return applyReputation(delta);
+}
+
+function ensureGiftPower() {
+    if (gameState.flags && gameState.flags.giftPowerSet) return;
+    const reputation = getNoktikulaReputation();
+    const modifier = calculateGiftModifier(reputation);
+    gameState.giftModifier = modifier;
+    gameState.flags = gameState.flags && typeof gameState.flags === 'object' ? gameState.flags : {};
+    gameState.flags.giftPowerSet = true;
+    addTag(getGiftPowerTag(modifier));
 }
 
 function normalizePartyItem(entry) {
@@ -96,6 +200,11 @@ function applyCharacterSelection(characterId) {
 
 function formatModifier(modifier) {
     return `${modifier >= 0 ? '+' : ''}${modifier}`;
+}
+
+function formatReputation(value) {
+    const numeric = Math.trunc(Number(value) || 0);
+    return numeric > 0 ? `+${numeric}` : String(numeric);
 }
 
 const pageMode = document.body.dataset.mode || 'normal';
@@ -297,6 +406,30 @@ function ensureGameStateShape() {
         changed = true;
     }
     gameState.gold = Math.floor(gameState.gold);
+    if (!Number.isFinite(Number(gameState.noktikulaReputation))) {
+        gameState.noktikulaReputation = calculateLegacyReputation(gameState.tags);
+        changed = true;
+    } else {
+        const clamped = clampNoktikulaReputation(gameState.noktikulaReputation);
+        if (clamped !== gameState.noktikulaReputation) {
+            gameState.noktikulaReputation = clamped;
+            changed = true;
+        }
+    }
+    if (!Number.isFinite(Number(gameState.giftModifier))) {
+        const nightPassed = gameState.tags.includes('Я прошёл ночь перед аудиенцией');
+        gameState.giftModifier = nightPassed ? calculateGiftModifier(gameState.noktikulaReputation) : 0;
+        if (nightPassed) gameState.flags.giftPowerSet = true;
+        changed = true;
+    }
+    if (gameState.tags.includes('Я прошёл ночь перед аудиенцией') && !gameState.flags.giftPowerSet) {
+        gameState.flags.giftPowerSet = true;
+        changed = true;
+    }
+    if (!gameState.flags.reputationApplied || typeof gameState.flags.reputationApplied !== 'object') {
+        gameState.flags.reputationApplied = {};
+        changed = true;
+    }
     return changed;
 }
 
@@ -604,6 +737,7 @@ function resolveHeroAttacks(state) {
 
     const enemyAc = getEnemyAcWithBuffs(state);
     const attackPenalty = getHeroAttackPenalty(state);
+    const giftModifier = getGiftModifier();
     const missChance = getEnemyConcealment(state);
     const regen = (state.enemyBuffs || []).reduce((sum, buff) => (
         sum + (Number(buff.healPerRound) || 0)
@@ -633,15 +767,16 @@ function resolveHeroAttacks(state) {
         }
 
         const roll = rollD20();
-        const effectiveBonus = attack.bonus - attackPenalty;
+        const effectiveBonus = attack.bonus - attackPenalty + giftModifier;
         const total = roll + effectiveBonus;
         const degree = getCheckDegree(roll, total, enemyAc);
         const degrees = ['крит. провал', 'промах', 'попадание', 'крит. попадание'];
+        const giftBonusNote = giftModifier ? ` ${formatModifier(giftModifier)} (Дар)` : '';
         const penaltyNote = attackPenalty ? ` − ${attackPenalty} (штраф)` : '';
 
         if (degree <= 1) {
             results.push({ attack: attack.name, roll, total, degree, damage: 0 });
-            state.log.push(`Твой удар (${attack.name}): d20 ${roll} + ${attack.bonus}${penaltyNote} = ${total} против AC ${enemyAc} — ${degrees[degree]}.`);
+            state.log.push(`Твой удар (${attack.name}): d20 ${roll} + ${attack.bonus}${giftBonusNote}${penaltyNote} = ${total} против AC ${enemyAc} — ${degrees[degree]}.`);
             continue;
         }
 
@@ -655,7 +790,7 @@ function resolveHeroAttacks(state) {
         state.enemyHp = Math.max(0, state.enemyHp - damage);
         totalDamage += damage;
         results.push({ attack: attack.name, roll, total, degree, damage, weakness: weaknessNote });
-        state.log.push(`Твой удар (${attack.name}): d20 ${roll} + ${attack.bonus}${penaltyNote} = ${total} против AC ${enemyAc} — ${degrees[degree]}, ${damage} урона${weaknessNote}.`);
+        state.log.push(`Твой удар (${attack.name}): d20 ${roll} + ${attack.bonus}${giftBonusNote}${penaltyNote} = ${total} против AC ${enemyAc} — ${degrees[degree]}, ${damage} урона${weaknessNote}.`);
     }
 
     if (state.log.length > 8) state.log = state.log.slice(-8);
@@ -963,6 +1098,8 @@ function resolveSkillCheck(choice) {
     const resolvedSkill = resolveCharacterSkillCheck(check.skill);
     const hasCharacterModifier = Boolean(character && resolvedSkill);
     const hideCheckNumbers = !isDebugMode && !isCombatTestMode;
+    const giftModifier = getGiftModifier();
+    const giftNote = giftModifier ? ` · Дар ${formatModifier(giftModifier)}` : '';
 
     return new Promise(resolve => {
         let rolledResult = null;
@@ -970,10 +1107,11 @@ function resolveSkillCheck(choice) {
 
         title.textContent = `Проверка: ${check.label || check.skill}`;
         if (hasCharacterModifier) {
+            const totalModifier = resolvedSkill.modifier + giftModifier;
             details.textContent = hideCheckNumbers
-                ? `${character.name} · ${resolvedSkill.skill} ${formatModifier(resolvedSkill.modifier)}`
-                : `${character.name} · ${resolvedSkill.skill} ${formatModifier(resolvedSkill.modifier)} · DC ${check.dc}`;
-            modifierInput.value = String(resolvedSkill.modifier);
+                ? `${character.name} · ${resolvedSkill.skill} ${formatModifier(totalModifier)}${giftNote}`
+                : `${character.name} · ${resolvedSkill.skill} ${formatModifier(totalModifier)}${giftNote} · DC ${check.dc}`;
+            modifierInput.value = String(totalModifier);
             modifierInput.readOnly = !isDebugMode;
             if (modifierLabel) {
                 modifierLabel.textContent = isDebugMode
@@ -983,9 +1121,9 @@ function resolveSkillCheck(choice) {
         } else {
             const difficultyText = hideCheckNumbers ? 'Сложность скрыта.' : `Сложность DC ${check.dc}.`;
             details.textContent = character
-                ? `${difficultyText} Для «${check.skill}» нет автомодификатора — введите вручную.`
-                : `${difficultyText} Персонаж не выбран — введите модификатор вручную.`;
-            modifierInput.value = '0';
+                ? `${difficultyText} Для «${check.skill}» нет автомодификатора — введите вручную.${giftNote}`
+                : `${difficultyText} Персонаж не выбран — введите модификатор вручную.${giftNote}`;
+            modifierInput.value = String(giftModifier);
             modifierInput.readOnly = false;
             if (modifierLabel) modifierLabel.textContent = 'Модификатор навыка';
         }
@@ -1153,6 +1291,61 @@ function escapeHtml(value) {
 function renderParagraphText(text, className = '') {
     const classAttr = className ? ` class="${className}"` : '';
     return text.split('\n\n').map(p => `<p${classAttr}>${p}</p>`).join('');
+}
+
+function renderGiftReputationNote(delta) {
+    if (!delta) return '';
+    const profile = getGiftProfile();
+    const positive = delta > 0;
+    const magnitude = Math.abs(delta);
+    const verb = positive
+        ? (magnitude >= 2 ? 'вспыхивает' : 'становится сильнее')
+        : (magnitude >= 2 ? 'трещит' : 'слабеет');
+    const mood = positive ? 'Богиня довольна.' : 'Богиня недовольна.';
+    const total = getNoktikulaReputation();
+    return `
+        <aside class="gift-reputation-note ${positive ? 'gift-positive' : 'gift-negative'}">
+            <strong>Дар Ноктикулы</strong>
+            <p>${escapeHtml(profile.name)} ${verb}: ${escapeHtml(profile.flavor)}. ${mood}
+            Репутация: <span class="gift-reputation-delta">${formatReputation(total)}</span>
+            <span class="gift-reputation-change">(изменение ${formatReputation(delta)})</span></p>
+        </aside>
+    `;
+}
+
+function renderGiftNightPrelude() {
+    const reputation = getNoktikulaReputation();
+    const profile = getGiftProfile();
+    const text = reputation >= 2
+        ? `${profile.name} пылает. Сны будут щедры к вам, но потребуют формы.`
+        : reputation <= -2
+            ? `${profile.name} остыл. Сны будут скупы и злы — Богиня ждёт, чем вы оправдаетесь.`
+            : `${profile.name} дремлет. Сны проверят вас без поблажек.`;
+    return `
+        <aside class="gift-night-note">
+            <strong>Дар Ноктикулы</strong>
+            <p>${escapeHtml(text)} Репутация: <span class="gift-reputation-delta">${formatReputation(reputation)}</span>.</p>
+        </aside>
+    `;
+}
+
+function renderGiftAwakeningNote() {
+    const modifier = getGiftModifier();
+    const profile = getGiftProfile();
+    const text = modifier > 0
+        ? `${profile.name} просыпается сильнее. Богиня вложила в него больше силы.`
+        : modifier < 0
+            ? `${profile.name} просыпается ослабшим. Богиня не забыла ваших промахов.`
+            : `${profile.name} просыпается прежним. Богиня не дала ни награды, ни кары.`;
+    const powerText = modifier
+        ? `<span class="gift-reputation-delta">${formatReputation(modifier)}</span> ко всем проверкам и ударам`
+        : 'без бонуса и штрафа';
+    return `
+        <aside class="gift-night-note">
+            <strong>Дар Ноктикулы</strong>
+            <p>${escapeHtml(text)} Сила Дара: ${powerText}.</p>
+        </aside>
+    `;
 }
 
 const ENDING_TOKEN_LABELS = [
@@ -1595,6 +1788,9 @@ function renderChoiceDebug(choice, index, evaluation) {
     if (choice.addTags) {
         details.push(`addTags: ${formatDebugList(choice.addTags.map(normalizeTagName))}`);
     }
+    if (choice.addReputation) {
+        details.push(`addReputation: ${formatReputation(choice.addReputation)}`);
+    }
     if (Array.isArray(choice.labelVariants) && choice.labelVariants.length > 0) {
         const baseSelected = resolvedLabel.matchedIndex === null;
         const variants = [
@@ -1710,6 +1906,9 @@ function renderParagraphDebug(id, para) {
     if (para.addTags) {
         rows.push(`addTags on enter: ${formatDebugList(para.addTags.map(normalizeTagName))}`);
     }
+    if (para.addReputation) {
+        rows.push(`addReputation on enter: ${formatReputation(para.addReputation)}`);
+    }
     if (para.setQuest) {
         rows.push(`setQuest on enter: ${formatDebugList((Array.isArray(para.setQuest) ? para.setQuest : [para.setQuest]).map(update => `${getQuestTitle(update.id)} → ${update.state}`))}`);
     }
@@ -1747,6 +1946,7 @@ function displayParagraph(id, options = {}) {
         gameState.currentParagraph = id;
         if (!gameState.visited.includes(id)) gameState.visited.push(id);
         if (para.addTags) para.addTags.forEach(tag => addTag(tag));
+        if (para.addReputation) applyReputationOnce(id, para.addReputation);
         if (para.setQuest) applyQuestUpdates(para.setQuest);
     }
 
@@ -1810,6 +2010,18 @@ function displayParagraph(id, options = {}) {
             `;
         }
     });
+
+    if (applyEffects && pendingReputationDelta) {
+        textHtml += renderGiftReputationNote(pendingReputationDelta);
+        pendingReputationDelta = 0;
+    }
+    if (applyEffects && (id === '055' || id === '055-force')) {
+        textHtml += renderGiftNightPrelude();
+    }
+    if (applyEffects && id === '060') {
+        ensureGiftPower();
+        textHtml += renderGiftAwakeningNote();
+    }
 
     if (para.combat) {
         const routine = getCombatHeroRoutine(gameState.characterId);
@@ -1883,6 +2095,9 @@ function displayParagraph(id, options = {}) {
                 applyCharacterSelection(choice.selectCharacter);
             }
             if (checkResult.success && choice.addTags) choice.addTags.forEach(tag => addTag(tag));
+            if (checkResult.success && choice.addReputation) {
+                applyReputationOnce(`choice:${id}:${index}`, choice.addReputation);
+            }
             if (checkResult.success && choice.removeTags) {
                 const tagsToRemove = Array.isArray(choice.removeTags) ? choice.removeTags : [choice.removeTags];
                 gameState.tags = gameState.tags.filter(tag => !tagsToRemove.map(normalizeTagName).includes(tag));
@@ -2099,12 +2314,17 @@ function updateProgressDisplay() {
     const merits = meritTags.filter(hasRequirement).length;
     const hasGuarantee = guaranteeTags.some(hasRequirement);
     const character = getSelectedCharacter();
+    const reputation = getNoktikulaReputation();
+    const standing = getNoktikulaStanding(reputation);
+    const giftModifier = getGiftModifier();
     const activeQuests = Object.values(gameState.quests)
         .filter(quest => quest.state === 'выдан')
         .map(quest => quest.title);
 
     panel.innerHTML = `
         <div><strong>Персонаж</strong><span>${character ? escapeHtml(character.name) : 'не выбран'}</span></div>
+        <div><strong>Ноктикула</strong><span>${formatReputation(reputation)} · ${escapeHtml(standing.label)}</span></div>
+        <div><strong>Сила Дара</strong><span>${formatReputation(giftModifier)}</span></div>
         <div><strong>Жетоны</strong><span>${merits}/5</span></div>
         <div><strong>Поручительство</strong><span>${hasGuarantee ? 'есть' : 'нет'}</span></div>
         <div><strong>Ночь</strong><span>${hasRequirement('Я прошёл ночь перед аудиенцией') ? 'пройдена' : 'впереди'}</span></div>
@@ -2116,6 +2336,10 @@ function updateProgressDisplay() {
     const debugCharacter = document.getElementById('debug-character');
     if (debugCharacter && document.activeElement !== debugCharacter) {
         debugCharacter.value = gameState.characterId || '';
+    }
+    const debugReputation = document.getElementById('debug-reputation');
+    if (debugReputation && document.activeElement !== debugReputation) {
+        debugReputation.value = getNoktikulaReputation();
     }
 }
 
@@ -2254,6 +2478,7 @@ function setupDebugTools() {
     const output = document.getElementById('debug-output');
     const goldInput = document.getElementById('debug-gold');
     const characterSelect = document.getElementById('debug-character');
+    const reputationInput = document.getElementById('debug-reputation');
     const stateLists = document.getElementById('debug-state-lists');
     if (!gotoForm || !gotoInput || !validateButton || !output || !goldInput || !stateLists) return;
 
@@ -2294,6 +2519,17 @@ function setupDebugTools() {
         updateInventoryDisplay();
         updateProgressDisplay();
     });
+    if (reputationInput) {
+        reputationInput.value = getNoktikulaReputation();
+        reputationInput.addEventListener('change', () => {
+            gameState.noktikulaReputation = clampNoktikulaReputation(reputationInput.value);
+            gameState.giftModifier = 0;
+            if (gameState.flags) gameState.flags.giftPowerSet = false;
+            pendingReputationDelta = 0;
+            saveGame();
+            updateAllDisplays();
+        });
+    }
 
     const renderToggleGroup = (title, values, stateKey) => {
         const details = document.createElement('details');
