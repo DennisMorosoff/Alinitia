@@ -262,6 +262,17 @@ assert(cryptsEntry, '086-personal: нет входа в крипты');
 assert(has(cryptsEntry.requiresNot, "Я провалил личный квест Зар'Ака"),
     '086-personal: вход в крипты не закрыт после провала');
 
+// «Отчёт Орвена» — путь обмана только для друга Орвена:
+// знакомства недостаточно, нужен выполненный для него квест.
+const cryptsDeceiveChoice = findChoice('086-personal-crypts',
+    choice => String(choice.text).includes('Списать эхо на отчёт Орвена'));
+assert(cryptsDeceiveChoice, '086-personal-crypts: нет пути обмана');
+assert(!has(cryptsDeceiveChoice.requires, 'Я знаком с Орвеном'),
+    '086-personal-crypts: обман всё ещё открыт простому знакомству с Орвеном');
+assert(has(cryptsDeceiveChoice.requiresAny, 'Я выполнил квест культа')
+    && has(cryptsDeceiveChoice.requiresAny, 'У меня есть жетон Печать Заслуги'),
+    '086-personal-crypts: обман не требует выполненного поручения Орвена');
+
 // 028-fail раньше вёл в успех 029. Проверяем, что провал больше не считается успехом.
 const fail028 = ps['028-fail'];
 assert(fail028, '028-fail отсутствует');
