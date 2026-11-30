@@ -273,6 +273,19 @@ assert(has(cryptsDeceiveChoice.requiresAny, 'Я выполнил квест ку
     && has(cryptsDeceiveChoice.requiresAny, 'У меня есть жетон Печать Заслуги'),
     '086-personal-crypts: обман не требует выполненного поручения Орвена');
 
+// Рассказ Марилит о повторах — зацепка от Глашатая и автоуспех наблюдения за циклом.
+const marilitRumorChoice = findChoice('003', choice => choice.target === '003-rumor');
+assert(marilitRumorChoice, '003: нет вопроса о повторах');
+assert(has(marilitRumorChoice.requiresAny, 'Я слышал о повторах проповеди'),
+    '003-rumor: вопрос о повторах открыт без зацепки');
+const pilgrimHintChoices = (ps['005']?.choices || []).filter(choice => choice.target === '005-personal-hint');
+const pilgrimHintFree = pilgrimHintChoices.find(choice => !choice.skillCheck
+    && has(choice.requires, 'Я слышал о повторах в Алинитии'));
+assert(pilgrimHintFree, '005-personal-hint: нет автоуспеха за рассказ Марилит о повторах');
+const pilgrimHintCheck = pilgrimHintChoices.find(choice => choice.skillCheck);
+assert(has(pilgrimHintCheck?.requiresNot, 'Я слышал о повторах в Алинитии'),
+    '005-personal-hint: проверка не закрыта при автоуспехе');
+
 // 028-fail раньше вёл в успех 029. Проверяем, что провал больше не считается успехом.
 const fail028 = ps['028-fail'];
 assert(fail028, '028-fail отсутствует');
