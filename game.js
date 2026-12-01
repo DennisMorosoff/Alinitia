@@ -1470,7 +1470,11 @@ function conditionalTextMatches(block) {
         || block.requiresAny.length === 0
         || block.requiresAny.some(hasRequirement);
     const hasNoForbidden = !(block.requiresNot || []).some(hasRequirement);
-    return hasAll && hasAny && hasNoForbidden;
+    const hasAtLeast = !block.requiresAtLeast
+        || Boolean(evaluateAtLeastRequirement(block.requiresAtLeast)?.has);
+    const hasAtMost = !block.requiresAtMost
+        || Boolean(evaluateAtMostRequirement(block.requiresAtMost)?.has);
+    return hasAll && hasAny && hasNoForbidden && hasAtLeast && hasAtMost;
 }
 
 function formatCombatChoiceLabel(choice, baseText) {

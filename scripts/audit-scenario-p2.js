@@ -95,6 +95,20 @@ for (const nodeId of ['H05', '061', '061d', '061e', '062-stealth-fail']) {
     assert(!/устал/i.test(ps[nodeId].text || ''), `${nodeId}: Сарель описан как усталый`);
 }
 
+// P2.9 Опора Сареля на Аудиенции: добрые дела и защита от несправедливости.
+assert(ps._quests?.['sarel-alliance'], 'нет квеста sarel-alliance');
+assert(hasChoice('061', '061-deeds'), 'нет рассказа Сарелю о добрых делах');
+assert((ps['061-deeds-done'].addTags || []).includes('Сарэль: доверие делами'), 'добрые дела не дают доверия Сареля');
+const sarelCall = (ps['090'].choices || []).find(choice => choice.target === '090-sareel');
+assert(sarelCall?.requiresAtLeast?.count === 6, 'Сареля нельзя позвать без опоры');
+assert((ps['090-sareel'].addTags || []).includes('Сарель: опора на аудиенции'), '090-sareel не фиксирует опору');
+assert(ps['090-resist-fail'], 'нет провала сопротивления без опоры');
+assert((ps['036a'].addTags || []).includes('Я закрыл брешь без жертв'), 'чистое закрытие бреши не считается добрым делом');
+assert(hasConditionalTag('095', 'Сарель: опора на аудиенции'), '095 без вмешательства Сареля');
+assert((ps['095'].conditionalTexts || []).some(block =>
+    (block.requires || []).includes('Сарель: опора на аудиенции')
+    && (block.requires || []).includes('Сарэль: доверие делами')), '095 без свидетельства о добрых делах');
+
 // P2.7 Стадии квестов.
 for (const questId of ['audience-quest', 'tower-quest', 'night-of-gifts', 'lotus-orgy', 'faction-first-quest', 'mole-quest']) {
     const stages = data._quests[questId]?.stages;
