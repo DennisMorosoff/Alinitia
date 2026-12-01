@@ -77,6 +77,24 @@ assert((ps['004-rumor'].addTags || []).includes('Я знаю о Яде Тихо�
 assert(hasChoice('002', '002-herald-talk'), 'нет сцены Глашатая');
 assert((ps['002-herald-talk'].addTags || []).includes('Я слышал о повторах проповеди'), 'сцена Глашатая без тега');
 
+// P2.8 Цепочка Сареля: сведения → доверие → предыдущий посол → коррупция.
+assert(ps._quests?.['sarel-intel'], 'нет квеста sarel-intel');
+assert(ps['061'].setQuest?.id === 'sarel-intel', '061 не выдаёт sarel-intel');
+assert(hasChoice('061', '061-intel'), 'нет отчёта о городе');
+assert(hasChoice('061', '061-previous-envoy-told'), 'нет рассказа о предыдущем после');
+assert(hasChoice('061', '061-corruption-idea'), 'нет перехода к идее коррупции');
+const corruptionChoice = (ps['061'].choices || []).find(choice => choice.target === '061-corruption-idea');
+assert(corruptionChoice?.requires?.includes('Я завоевал доверие Сареля'), 'коррупция без доверия Сареля');
+assert(corruptionChoice?.requires?.includes('Сарэль знает о предыдущем после'), 'коррупция без истории предыдущего посла');
+assert(hasChoice('H05', 'H05-previous-envoy'), 'нет канцеляриста о предыдущем после');
+assert(hasChoice('H05', 'H05-archive'), 'нет дела предыдущего посла');
+const archiveChoice = (ps['H05'].choices || []).find(choice => choice.target === 'H05-archive');
+assert(archiveChoice?.requires?.includes('Я сфабриковал падение Сарэля'), 'архив открыт до квеста о коррупции');
+assert((ps['H05-archive-previous'].addTags || []).includes('Я знаю, что предыдущий посол подстроил обвинение'), 'архив не даёт редкую правду');
+for (const nodeId of ['H05', '061', '061d', '061e', '062-stealth-fail']) {
+    assert(!/устал/i.test(ps[nodeId].text || ''), `${nodeId}: Сарель описан как усталый`);
+}
+
 // P2.7 Стадии квестов.
 for (const questId of ['audience-quest', 'tower-quest', 'night-of-gifts', 'lotus-orgy', 'faction-first-quest', 'mole-quest']) {
     const stages = data._quests[questId]?.stages;
