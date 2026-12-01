@@ -306,7 +306,7 @@
 - [ ] Повторный заход в `055` после `060` недоступен.
 - [ ] Проверить сохранение/загрузку посреди ночи.
 
-### 6.2 «Фальшивое падение» Сареля (`sarel-fall`) — P0
+### 6.2 Сарель: сведения, опора и «Фальшивое падение» (`sarel-intel` / `sarel-alliance` / `sarel-fall`) — P0
 
 Узлы: `061`, `061-intel`/`-done`/`-full`, `061-deeds`/`-done`, `061-previous-envoy-told`, `061-corruption-idea`, `061a`, `061b`, `061c`, `061d`, `061e`, `061-eliandra`, `089-sarel`, `062a`, `H05-previous-envoy`, `H05-archive*`, `090-sareel`, `090-resist-fail`.
 
