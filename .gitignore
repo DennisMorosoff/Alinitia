@@ -1,2 +1,5 @@
 data.json.bak
 data.json.tmp
+simulation-report*.json
+simulation-*.json
+SIMULATION_REPORT.md
