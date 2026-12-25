@@ -1390,6 +1390,37 @@ const ENDING_GONE_LABELS = {
     'Элиандра покинула сцену': 'Элиандра'
 };
 
+const ENDING_DEFEAT_LABELS = [
+    ['Я проиграл Пилигрима 7-9', 'Пилигрим 7-9'],
+    ["Я проиграл Зар'Ака", "Зар'Ак"],
+    ['Я проиграл Лириссу', 'Лирисса'],
+    ['Я проиграл Бронга', 'Бронг'],
+    ['Я проиграл Элиандру', 'Элиандра'],
+    ['Я проиграл дуэль в Лотосе', 'дуэль в Лотосе']
+];
+
+const ENDING_POSTHUMOUS_LABELS = [
+    ['Я завершил личный квест Пилигрима посмертно', 'Пилигрим 7-9'],
+    ["Я завершил личный квест Зар'Ака посмертно", "Зар'Ак"],
+    ['Я завершил личный квест Лириссы посмертно', 'Лирисса'],
+    ['Я завершил личный квест Бронга посмертно', 'Бронг'],
+    ['Я завершил личный квест Элиандры посмертно', 'Элиандра']
+];
+
+const ENDING_NOTE_LABELS = [
+    ['Я закрыл счёт Сердца в архиве', 'Счёт Сердца закрыт в архиве'],
+    ['Я не смог закрыть счёт Сердца', 'Счёт Сердца остался открытым'],
+    ['Я принёс Люценции весть о смерти Мальведры', 'Люценция получила весть о смерти Мальведры'],
+    ['Я сломал Цикл смертными', 'Цикл сломан смертными'],
+    ['Я увидел цену узурпации', 'Увидена цена узурпации'],
+    ['Я провалил Долг Города', 'Долг Города провален'],
+    ['Я провалил оргию Лотоса', 'Оргия Лотоса провалена'],
+    ['Я провалил личный квест Бронга', 'Личный квест Бронга провален'],
+    ['Элиандра зачёркнута', 'Элиандра зачёркнута в архиве'],
+    ['Элиандра передана Культу', 'Элиандра передана Культу'],
+    ['Элиандра списана Бездной', 'Элиандра списана Бездной']
+];
+
 function renderEndingSummary() {
     const tone = [];
     if (gameState.tags.includes('Ноктикула довольна')) tone.push('Ноктикула довольна');
@@ -1409,6 +1440,16 @@ function renderEndingSummary() {
         .filter(([tag]) => gameState.tags.includes(tag))
         .map(([, label]) => label);
     const gone = Object.entries(ENDING_GONE_LABELS)
+        .filter(([tag]) => gameState.tags.includes(tag))
+        .map(([, label]) => label);
+
+    const defeats = ENDING_DEFEAT_LABELS
+        .filter(([tag]) => gameState.tags.includes(tag))
+        .map(([, label]) => label);
+    const posthumous = ENDING_POSTHUMOUS_LABELS
+        .filter(([tag]) => gameState.tags.includes(tag))
+        .map(([, label]) => label);
+    const notes = ENDING_NOTE_LABELS
         .filter(([tag]) => gameState.tags.includes(tag))
         .map(([, label]) => label);
 
@@ -1438,6 +1479,7 @@ function renderEndingSummary() {
                 <div>
                     <h4>Квесты</h4>
                     ${list(completed.map(quest => `${quest.title} — выполнен`), 'Нет выполненных квестов', 'summary-good')}
+                    ${list(posthumous.map(name => `${name} — личный квест завершён посмертно`), '', 'summary-good')}
                     ${list(failed.map(quest => `${quest.title} — провален`), '', 'summary-bad')}
                     ${list(active.map(quest => `${quest.title} — остался активным`), '', 'summary-active')}
                 </div>
@@ -1457,7 +1499,15 @@ function renderEndingSummary() {
                     ${list(gifts.map(gift => `Дар: ${gift}`), 'Дары не испытаны')}
                     ${list(labyrinth, 'Лабиринт не пройден')}
                     ${list(orgyGuests ? [`Оргия: ${orgyGuests} гостей`] : [], 'Оргия не организована')}
-                    ${gameState.tags.includes('Я проиграл бой') ? '<p class="ending-summary-note summary-bad">Были поражения в боях.</p>' : ''}
+                    ${defeats.length
+                        ? list(defeats.map(name => `${name} — поражение`), '', 'summary-bad')
+                        : (gameState.tags.includes('Я проиграл бой')
+                            ? '<p class="ending-summary-note summary-bad">Были поражения в боях.</p>'
+                            : '')}
+                </div>
+                <div>
+                    <h4>Особые итоги</h4>
+                    ${list(notes, 'Особых отметок нет')}
                 </div>
             </div>
         </section>
