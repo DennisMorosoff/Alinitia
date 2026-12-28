@@ -25,9 +25,33 @@ const hasConditional = (nodeId, requires) => (node(nodeId).conditionalTexts || [
 for (const questId of ['audience-quest', 'faction-first-quest', 'tower-quest', 'mole-quest', 'night-of-gifts']) {
     assert(data._quests[questId], `Нет квеста ${questId}`);
 }
-assert(hasSetQuest('035', 'audience-quest', 'выдан'), 'audience-quest не выдаётся на 035');
+assert(!hasSetQuest('035', 'audience-quest', 'выдан'), '035 не должен выдавать audience-quest до Ночи Даров');
+assert(hasSetQuest('060', 'audience-quest', 'выдан'), 'audience-quest не выдаётся после Ночи Даров на 060');
 assert(hasSetQuest('090', 'audience-quest', 'выполнен'), 'audience-quest не закрывается на 090');
 assert(hasSetQuest('090b', 'audience-quest', 'выполнен'), 'audience-quest не закрывается на 090b');
+const audienceBranches = [
+    ['003', '003-audience'],
+    ['012', '012-audience'],
+    ['012', '012-audience-bribe'],
+    ['013', '013-audience'],
+    ['013', '013-audience-bribe'],
+    ['030', '030-audience'],
+    ['030', '030-audience-bribe'],
+    ['051', '051-audience'],
+    ['051', '051-audience-bribe'],
+    ['061', '061-audience'],
+    ['061', '061-audience-bribe']
+];
+for (const [nodeId, target] of audienceBranches) {
+    const gate = (node(nodeId).choices || [])
+        .find(choice => choice.target === target)
+        ?.requiresQuest || [];
+    assert(gate.some(item => item.id === 'audience-quest' && item.state === 'выдан'),
+        `${nodeId} -> ${target}: ветка правил Аудиенции не закрыта активным audience-quest`);
+}
+const nightChoice = (node('H01').choices || []).find(choice => choice.target === '055');
+assert(nightChoice?.requires?.includes('Я завершил третье поручение'), 'ночь на H01 не открывается после третьего поручения');
+assert(!nightChoice?.requiresAtLeast, 'ночь на H01 всё ещё требует жетоны');
 
 assert(hasSetQuest('015', 'faction-first-quest', 'выдан'), 'фракционный квест не выдаётся в Культе');
 assert(hasSetQuest('020', 'faction-first-quest', 'выдан'), 'фракционный квест не выдаётся у Повстанцев');
