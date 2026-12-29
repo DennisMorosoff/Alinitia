@@ -240,6 +240,26 @@ function applyLayoutPreference() {
         : '🖼️ Картинка сбоку: выкл';
 }
 
+function updateStoryMediaStickyTop() {
+    const panel = document.getElementById('progress-panel');
+    const panelVisible = panel && getComputedStyle(panel).display !== 'none';
+    const panelTop = 8;
+    const gap = 16;
+    const panelHeight = panelVisible ? panel.getBoundingClientRect().height : 0;
+    const stickyTop = Math.ceil(panelHeight + panelTop + gap);
+    document.documentElement.style.setProperty('--story-media-sticky-top', `${stickyTop}px`);
+}
+
+function setupStoryMediaStickyOffset() {
+    updateStoryMediaStickyTop();
+    const panel = document.getElementById('progress-panel');
+    if (panel && 'ResizeObserver' in window) {
+        const observer = new ResizeObserver(updateStoryMediaStickyTop);
+        observer.observe(panel);
+    }
+    window.addEventListener('resize', updateStoryMediaStickyTop);
+}
+
 function setupLayoutToggle() {
     loadLayoutPreference();
     const button = document.getElementById('layout-toggle-btn');
@@ -3470,6 +3490,7 @@ if (editCurrentButton && pageMode === 'debug') {
 document.getElementById('reset-btn').onclick = () => resetGame();
 setupInventoryTabs();
 setupLayoutToggle();
+setupStoryMediaStickyOffset();
 loadGameData().then(() => {
     setupDebugTools();
     setupContentEditor();
