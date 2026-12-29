@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Debug · Театр Теней Алинитии</title>
-    <link rel="stylesheet" href="style.css?v=20">
+    <link rel="stylesheet" href="style.css?v=21">
 </head>
 <body data-mode="debug">
     <div id="game-container">
@@ -15,6 +15,7 @@
                 <button type="button" class="mode-nav-btn" data-nav="index.html">Обычный режим</button>
                 <button type="button" class="mode-nav-btn" data-nav="combat-test.html">⚔️ Боевой полигон</button>
                 <button type="button" class="mode-nav-btn" id="edit-current-btn">Отредактировать</button>
+                <button type="button" id="layout-toggle-btn" class="mode-nav-btn layout-toggle-btn" aria-pressed="false" title="Горизонтальное расположение картинки и текста на широких экранах">🖼️ Картинка сбоку: выкл</button>
                 <button id="reset-btn">⟲ Сбросить debug</button>
             </div>
         </header>
@@ -96,6 +97,6 @@
     </dialog>
 
     <script src="pathbuilder-adapter.js?v=4"></script>
-    <script src="game.js?v=40"></script>
+    <script src="game.js?v=41"></script>
 </body>
 </html>

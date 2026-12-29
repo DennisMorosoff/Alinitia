@@ -147,6 +147,13 @@ h1 {
     box-shadow: 0 0 10px rgba(138, 43, 226, 0.35);
 }
 
+.layout-toggle-btn[aria-pressed="true"] {
+    background: rgba(138, 43, 226, 0.6);
+    color: #f0e4ff;
+    border-color: #d896ff;
+    box-shadow: 0 0 12px rgba(138, 43, 226, 0.45);
+}
+
 #story-text {
     margin-bottom: 30px;
     font-size: 1.15em;
@@ -291,6 +298,42 @@ h1 {
     font-style: italic;
     line-height: 1.45;
     text-align: center;
+}
+
+.story-layout,
+.story-media,
+.story-body {
+    min-width: 0;
+}
+
+@media (min-width: 1024px) {
+    body.media-side-layout #game-container {
+        max-width: 1220px;
+    }
+
+    body.media-side-layout .story-layout.has-media {
+        display: grid;
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        gap: 28px;
+        align-items: start;
+    }
+
+    body.media-side-layout .story-layout.has-media .story-media {
+        position: sticky;
+        top: 145px;
+    }
+
+    body.media-side-layout .story-layout.has-media .paragraph-image {
+        margin-bottom: 16px;
+    }
+
+    body.media-side-layout .story-layout.has-media .paragraph-image:last-child {
+        margin-bottom: 0;
+    }
+
+    body.media-side-layout .story-layout.has-media .paragraph-image img {
+        max-height: calc(100vh - 230px);
+    }
 }
 
 #choices {

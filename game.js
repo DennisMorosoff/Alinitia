@@ -219,6 +219,49 @@ const storageKey = isDebugMode
     : isCombatTestMode
         ? 'alinithiaCombatTest'
         : 'alinithiaGame';
+const layoutPreferenceKey = 'alinithiaHorizontalMediaLayout';
+let horizontalMediaLayoutEnabled = false;
+
+function loadLayoutPreference() {
+    try {
+        horizontalMediaLayoutEnabled = localStorage.getItem(layoutPreferenceKey) === 'horizontal';
+    } catch (error) {
+        horizontalMediaLayoutEnabled = false;
+    }
+}
+
+function applyLayoutPreference() {
+    document.body.classList.toggle('media-side-layout', horizontalMediaLayoutEnabled);
+    const button = document.getElementById('layout-toggle-btn');
+    if (!button) return;
+    button.setAttribute('aria-pressed', String(horizontalMediaLayoutEnabled));
+    button.textContent = horizontalMediaLayoutEnabled
+        ? '🖼️ Картинка сбоку: вкл'
+        : '🖼️ Картинка сбоку: выкл';
+}
+
+function setupLayoutToggle() {
+    loadLayoutPreference();
+    const button = document.getElementById('layout-toggle-btn');
+    if (button) {
+        button.addEventListener('click', () => {
+            horizontalMediaLayoutEnabled = !horizontalMediaLayoutEnabled;
+            try {
+                localStorage.setItem(
+                    layoutPreferenceKey,
+                    horizontalMediaLayoutEnabled ? 'horizontal' : 'vertical'
+                );
+            } catch (error) {
+                // Настройка всё равно применится до конца текущей сессии.
+            }
+            applyLayoutPreference();
+            showNotification(horizontalMediaLayoutEnabled
+                ? '🖼️ На широком экране картинка встанет рядом с текстом'
+                : '🖼️ Картинка снова будет над текстом');
+        });
+    }
+    applyLayoutPreference();
+}
 
 let gameState = createInitialGameState();
 
@@ -2010,13 +2053,14 @@ function displayParagraph(id, options = {}) {
         syncCombatState(para, applyEffects);
     }
 
-    let textHtml = '';
+    let debugHtml = '';
     if (isDebugMode) {
-        textHtml += renderParagraphDebug(id, para);
+        debugHtml += renderParagraphDebug(id, para);
     }
 
+    const mediaHtml = renderParagraphImages(para);
+    let textHtml = '';
     textHtml += renderCombatPanel(para);
-    textHtml += renderParagraphImages(para);
     textHtml += renderParagraphText(para.text);
 
     if (para.conditionalText && hasTags(para.conditionalText.requires)) {
@@ -2094,7 +2138,10 @@ function displayParagraph(id, options = {}) {
         textHtml += renderEndingSummary();
     }
 
-    document.getElementById('story-text').innerHTML = textHtml;
+    const storyHtml = mediaHtml
+        ? `<div class="story-layout has-media"><div class="story-media">${mediaHtml}</div><div class="story-body">${textHtml}</div></div>`
+        : `<div class="story-layout"><div class="story-body">${textHtml}</div></div>`;
+    document.getElementById('story-text').innerHTML = debugHtml + storyHtml;
 
     const choicesDiv = document.getElementById('choices');
     choicesDiv.innerHTML = '';
@@ -3422,6 +3469,7 @@ if (editCurrentButton && pageMode === 'debug') {
 
 document.getElementById('reset-btn').onclick = () => resetGame();
 setupInventoryTabs();
+setupLayoutToggle();
 loadGameData().then(() => {
     setupDebugTools();
     setupContentEditor();
