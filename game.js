@@ -40,6 +40,8 @@ function createInitialGameState() {
         gold: STARTING_GOLD,
         noktikulaReputation: 0,
         giftModifier: 0,
+        heroHp: null,
+        heroHpCharacterId: null,
         combat: null
     };
 }
@@ -192,6 +194,8 @@ function applyCharacterSelection(characterId) {
     }
 
     gameState.characterId = character.id;
+    gameState.heroHpCharacterId = character.id;
+    gameState.heroHp = getStoryHeroMaxHp(character.id);
     gameState.inventory = PathbuilderAdapter.extractInventory(character, inventoryTranslations);
     gameState.combat = null;
     showNotification(`🎭 Выбран персонаж: ${character.name}`);
@@ -290,6 +294,7 @@ let paragraphs = {};
 let sourceParagraphs = {};
 let questDefinitions = {};
 const questStates = ['не выдан', 'выдан', 'выполнен', 'провален'];
+const pendingAutoChecks = new Set();
 let contentEditorController = null;
 const hiddenKnowledgeTagPrefixes = [
     'Я знаком с ',
@@ -491,6 +496,16 @@ function ensureGameStateShape() {
     }
     if (!gameState.flags.reputationApplied || typeof gameState.flags.reputationApplied !== 'object') {
         gameState.flags.reputationApplied = {};
+        changed = true;
+    }
+    if (!gameState.flags.autoChecks || typeof gameState.flags.autoChecks !== 'object' || Array.isArray(gameState.flags.autoChecks)) {
+        gameState.flags.autoChecks = {};
+        changed = true;
+    }
+    const previousHeroHp = gameState.heroHp;
+    const previousHeroHpCharacterId = gameState.heroHpCharacterId;
+    syncStoryHeroHp();
+    if (previousHeroHp !== gameState.heroHp || previousHeroHpCharacterId !== gameState.heroHpCharacterId) {
         changed = true;
     }
     return changed;
@@ -713,6 +728,21 @@ function getCombatHeroStats(heroId) {
     };
 }
 
+function getStoryHeroMaxHp(characterId = gameState.characterId) {
+    return getCombatHeroStats(characterId).hp;
+}
+
+function syncStoryHeroHp() {
+    const heroKey = gameState.characterId || null;
+    const maxHp = getStoryHeroMaxHp(heroKey);
+    if (gameState.heroHpCharacterId !== heroKey || gameState.heroHp == null || !Number.isFinite(Number(gameState.heroHp))) {
+        gameState.heroHpCharacterId = heroKey;
+        gameState.heroHp = maxHp;
+    }
+    gameState.heroHp = Math.max(0, Math.min(maxHp, Math.floor(Number(gameState.heroHp) || 0)));
+    return { hp: gameState.heroHp, max: maxHp };
+}
+
 function getCombatHeroRoutine(heroId) {
     return COMBAT_HERO_ROUTINES[heroId] || null;
 }
@@ -725,6 +755,102 @@ function rollDamage(count, sides) {
     let total = 0;
     for (let i = 0; i < count; i += 1) total += Math.floor(Math.random() * sides) + 1;
     return total;
+}
+
+function parseDamageExpression(expression) {
+    if (typeof expression === 'number' && Number.isFinite(expression)) {
+        return { count: 0, sides: 0, flat: Math.max(0, Math.floor(expression)) };
+    }
+    if (expression && typeof expression === 'object') {
+        const count = Math.max(0, Math.floor(Number(expression.count ?? expression.dice) || 0));
+        const sides = Math.max(0, Math.floor(Number(expression.sides) || 0));
+        const flat = Math.floor(Number(expression.flat ?? expression.bonus) || 0);
+        if (count > 0 && sides > 0) return { count, sides, flat };
+        if (flat !== 0) return { count: 0, sides: 0, flat };
+        return null;
+    }
+    const match = String(expression ?? '').trim().toLowerCase()
+        .match(/^(\d*)d(\d+)(?:\s*([+-])\s*(\d+))?$/);
+    if (!match) return null;
+    const count = Math.max(1, Number.parseInt(match[1] || '1', 10));
+    const sides = Math.max(1, Number.parseInt(match[2], 10));
+    const flat = match[4]
+        ? Number.parseInt(match[4], 10) * (match[3] === '-' ? -1 : 1)
+        : 0;
+    return { count, sides, flat };
+}
+
+function rollDamageExpression(expression) {
+    const parsed = parseDamageExpression(expression);
+    if (!parsed) return 0;
+    return Math.max(0, rollDamage(parsed.count, parsed.sides) + parsed.flat);
+}
+
+const DAMAGE_RULE_LABELS = {
+    'crit-success': 'крит. успех — урона нет',
+    'success-half': 'успех — половина',
+    'failure-full': 'провал — полный урон',
+    'crit-failure-double': 'крит. провал — двойной урон',
+    'full': 'полный урон'
+};
+
+function formatDamageRuleLabel(rule) {
+    return DAMAGE_RULE_LABELS[rule] || DAMAGE_RULE_LABELS.full;
+}
+
+function rollCheckDamage(check, degree) {
+    if (!check || check.damage == null) return null;
+    const baseRoll = rollDamageExpression(check.damage);
+    let damage = baseRoll;
+    let rule = 'full';
+    if (check.basicSave) {
+        if (degree >= 3) {
+            damage = 0;
+            rule = 'crit-success';
+        } else if (degree === 2) {
+            damage = Math.floor(baseRoll / 2);
+            rule = 'success-half';
+        } else if (degree === 1) {
+            damage = baseRoll;
+            rule = 'failure-full';
+        } else {
+            damage = baseRoll * 2;
+            rule = 'crit-failure-double';
+        }
+    } else if (check.halfOnSuccess && degree >= 2) {
+        damage = Math.floor(baseRoll / 2);
+        rule = 'success-half';
+    }
+    return {
+        formula: typeof check.damage === 'object' ? JSON.stringify(check.damage) : String(check.damage),
+        baseRoll,
+        damage,
+        rule,
+        damageType: check.damageType || ''
+    };
+}
+
+function applyStoryDamage(damageResult) {
+    if (!damageResult) return null;
+    const { hp, max } = syncStoryHeroHp();
+    const hpBefore = hp;
+    const amount = Math.max(0, Math.floor(Number(damageResult.damage) || 0));
+    const hpAfter = Math.max(0, hpBefore - amount);
+    gameState.heroHp = hpAfter;
+    const damageType = damageResult.damageType || '';
+    const typeLabel = damageType ? ` ${damageType}` : '';
+    if (amount > 0) {
+        showNotification(`💔 Урон${typeLabel}: −${amount} HP (${hpAfter}/${max})`, 'warning');
+    } else {
+        showNotification(`🛡️ Урон${typeLabel} погашен (${hpAfter}/${max} HP)`);
+    }
+    return {
+        ...damageResult,
+        hpBefore,
+        hpAfter,
+        maxHp: max,
+        applied: hpBefore - hpAfter
+    };
 }
 
 function getHeroAttackPenalty(state) {
@@ -1131,23 +1257,9 @@ function renderCombatPanel(para) {
     `;
 }
 
-function resolveSkillCheck(choice) {
-    if (choice.combatCheck?.autoSuccess) {
-        return Promise.resolve({ target: choice.target, success: true, degree: 2, auto: true });
-    }
-
-    const check = choice.skillCheck || (choice.combatCheck ? {
-        skill: choice.combatCheck.skill || 'Атака',
-        dc: choice.combatCheck.dc,
-        label: choice.combatCheck.label,
-        failTarget: choice.target,
-        criticalFailureTarget: choice.target,
-        criticalSuccessTarget: choice.target
-    } : null);
-
-    if (!check) {
-        return Promise.resolve({ target: choice.target, success: true, degree: 2 });
-    }
+function resolveSkillCheckDialog(check, options = {}) {
+    const choice = options.choice || null;
+    const allowCancel = options.allowCancel !== false;
     const dialog = document.getElementById('skill-check-dialog');
     const form = document.getElementById('skill-check-form');
     const title = document.getElementById('skill-check-title');
@@ -1193,7 +1305,7 @@ function resolveSkillCheck(choice) {
         modifierInput.disabled = false;
         result.textContent = '';
         submit.textContent = 'Бросить d20';
-        cancel.hidden = false;
+        cancel.hidden = !allowCancel;
 
         const finish = value => {
             if (settled) return;
@@ -1205,10 +1317,12 @@ function resolveSkillCheck(choice) {
             resolve(value);
         };
 
-        const onCancel = () => finish(null);
+        const onCancel = () => {
+            if (allowCancel) finish(null);
+        };
         const onDialogCancel = event => {
             event.preventDefault();
-            if (!rolledResult) finish(null);
+            if (allowCancel && !rolledResult) finish(null);
         };
         const onSubmit = event => {
             event.preventDefault();
@@ -1223,17 +1337,26 @@ function resolveSkillCheck(choice) {
             const total = roll + modifier;
             const degree = getCheckDegree(roll, total, check.dc);
             const degreeLabels = ['критический провал', 'провал', 'успех', 'критический успех'];
-            const targets = [
+            const targets = choice ? [
                 check.criticalFailureTarget || check.failTarget || choice.target,
                 check.failTarget || choice.target,
                 choice.target,
                 check.criticalSuccessTarget || choice.target
-            ];
+            ] : null;
+
+            let damageOutcome = null;
+            if (check.damage != null) {
+                damageOutcome = applyStoryDamage(rollCheckDamage(check, degree));
+            }
 
             rolledResult = {
-                target: targets[degree],
+                target: targets ? targets[degree] : (check.target || null),
                 success: degree >= 2,
-                degree
+                degree,
+                roll,
+                total,
+                modifier,
+                damage: damageOutcome
             };
             const skillNote = hasCharacterModifier && resolvedSkill.skill !== check.skill
                 ? ` (${resolvedSkill.skill})`
@@ -1241,7 +1364,16 @@ function resolveSkillCheck(choice) {
             const totalText = hideCheckNumbers
                 ? ''
                 : `; итог: ${total} против DC ${check.dc}`;
-            result.textContent = `d20: ${roll}; модификатор: ${formatModifier(modifier)}${skillNote}${totalText}. Результат: ${degreeLabels[degree]}.`;
+            let resultText = `d20: ${roll}; модификатор: ${formatModifier(modifier)}${skillNote}${totalText}. Результат: ${degreeLabels[degree]}.`;
+            if (damageOutcome) {
+                const typeLabel = damageOutcome.damageType ? ` ${damageOutcome.damageType}` : '';
+                const baseNote = isDebugMode || isCombatTestMode
+                    ? ` (${damageOutcome.formula} = ${damageOutcome.baseRoll})`
+                    : '';
+                resultText += ` Урон${typeLabel}: ${damageOutcome.damage}${baseNote} (${formatDamageRuleLabel(damageOutcome.rule)}). HP: ${damageOutcome.hpAfter}/${damageOutcome.maxHp}.`;
+                updateProgressDisplay();
+            }
+            result.textContent = resultText;
             modifierInput.disabled = true;
             submit.textContent = 'Продолжить';
             cancel.hidden = true;
@@ -1259,6 +1391,26 @@ function resolveSkillCheck(choice) {
             modifierInput.select();
         }
     });
+}
+
+function resolveSkillCheck(choice) {
+    if (choice.combatCheck?.autoSuccess) {
+        return Promise.resolve({ target: choice.target, success: true, degree: 2, auto: true });
+    }
+
+    const check = choice.skillCheck || (choice.combatCheck ? {
+        skill: choice.combatCheck.skill || 'Атака',
+        dc: choice.combatCheck.dc,
+        label: choice.combatCheck.label,
+        failTarget: choice.target,
+        criticalFailureTarget: choice.target,
+        criticalSuccessTarget: choice.target
+    } : null);
+
+    if (!check) {
+        return Promise.resolve({ target: choice.target, success: true, degree: 2 });
+    }
+    return resolveSkillCheckDialog(check, { allowCancel: true, choice });
 }
 
 // ============ КВЕСТЫ ============
@@ -1354,6 +1506,62 @@ function escapeHtml(value) {
 function renderParagraphText(text, className = '') {
     const classAttr = className ? ` class="${className}"` : '';
     return text.split('\n\n').map(p => `<p${classAttr}>${p}</p>`).join('');
+}
+
+function renderAutoCheckResultNote(para, result) {
+    if (!para?.autoCheck || !result) return '';
+    const check = para.autoCheck;
+    const degreeLabels = ['критический провал', 'провал', 'успех', 'критический успех'];
+    const degreeLabel = degreeLabels[result.degree] || '—';
+    const damage = result.damage;
+    let damageHtml = '';
+    if (damage) {
+        const typeLabel = damage.damageType ? ` ${escapeHtml(damage.damageType)}` : '';
+        const baseNote = isDebugMode && damage.baseRoll != null
+            ? ` [${escapeHtml(damage.formula)}: ${damage.baseRoll}]`
+            : '';
+        damageHtml = `<p>Урон${typeLabel}: <strong>−${damage.damage} HP</strong>${baseNote} (${escapeHtml(formatDamageRuleLabel(damage.rule))}). Здоровье: ${damage.hpAfter}/${damage.maxHp}.</p>`;
+    }
+    return `
+        <aside class="auto-check-result" aria-label="Результат автоматической проверки">
+            <strong>Проверка: ${escapeHtml(check.label || check.skill)} — ${escapeHtml(degreeLabel)}</strong>
+            ${damageHtml}
+        </aside>
+    `;
+}
+
+async function runParagraphAutoCheck(id, para) {
+    const check = para?.autoCheck;
+    if (!check || !check.skill || check.dc == null) return;
+    if (!gameState.flags.autoChecks || typeof gameState.flags.autoChecks !== 'object') {
+        gameState.flags.autoChecks = {};
+    }
+    if (gameState.flags.autoChecks[id] || pendingAutoChecks.has(id)) return;
+    pendingAutoChecks.add(id);
+    try {
+        const result = await resolveSkillCheckDialog({
+            skill: check.skill,
+            dc: check.dc,
+            label: check.label,
+            damage: check.damage,
+            damageType: check.damageType,
+            basicSave: Boolean(check.basicSave),
+            halfOnSuccess: Boolean(check.halfOnSuccess)
+        }, { allowCancel: false });
+        if (!result) return;
+        gameState.flags.autoChecks[id] = {
+            degree: result.degree,
+            success: result.success,
+            damage: result.damage || null
+        };
+        saveGame();
+        updateProgressDisplay();
+        if (gameState.currentParagraph === id) {
+            displayParagraph(id, { applyEffects: false });
+        }
+    } finally {
+        pendingAutoChecks.delete(id);
+    }
 }
 
 function renderGiftReputationNote(delta) {
@@ -1961,7 +2169,10 @@ function renderChoiceDebug(choice, index, evaluation) {
             check.criticalSuccessTarget ? `criticalSuccessTarget: <code>${escapeHtml(check.criticalSuccessTarget)}</code>` : '',
             check.criticalFailureTarget ? `criticalFailureTarget: <code>${escapeHtml(check.criticalFailureTarget)}</code>` : ''
         ].filter(Boolean).join(' · ');
-        details.push(`skillCheck: <code>${escapeHtml(check.skill)}</code> DC ${escapeHtml(check.dc)}, failTarget: <code>${escapeHtml(check.failTarget)}</code>${criticalTargets ? ` · ${criticalTargets}` : ''}`);
+        const damageInfo = check.damage != null
+            ? ` · урон ${escapeHtml(check.damage)}${check.damageType ? ` (${escapeHtml(check.damageType)})` : ''}${check.basicSave ? ' · basicSave' : ''}`
+            : '';
+        details.push(`skillCheck: <code>${escapeHtml(check.skill)}</code> DC ${escapeHtml(check.dc)}, failTarget: <code>${escapeHtml(check.failTarget)}</code>${criticalTargets ? ` · ${criticalTargets}` : ''}${damageInfo}`);
     }
     if (choice.combatCheck) {
         const check = choice.combatCheck;
@@ -2023,11 +2234,22 @@ function renderParagraphDebug(id, para) {
     if (para.addTags) {
         rows.push(`addTags on enter: ${formatDebugList(para.addTags.map(normalizeTagName))}`);
     }
+    if (para.addItem) {
+        rows.push(`addItem on enter: ${formatDebugList(Array.isArray(para.addItem) ? para.addItem : [para.addItem])}`);
+    }
     if (para.addReputation) {
         rows.push(`addReputation on enter: ${formatReputation(para.addReputation)}`);
     }
     if (para.setQuest) {
         rows.push(`setQuest on enter: ${formatDebugList((Array.isArray(para.setQuest) ? para.setQuest : [para.setQuest]).map(update => `${getQuestTitle(update.id)} → ${update.state}`))}`);
+    }
+    if (para.autoCheck) {
+        const check = para.autoCheck;
+        const resolved = Boolean(gameState.flags?.autoChecks?.[id]);
+        const damageInfo = check.damage != null
+            ? ` · урон ${escapeHtml(check.damage)}${check.damageType ? ` (${escapeHtml(check.damageType)})` : ''}${check.basicSave ? ' · basicSave' : ''}`
+            : '';
+        rows.push(`autoCheck: <code>${escapeHtml(check.skill)}</code> DC ${escapeHtml(check.dc)}${damageInfo} · resolved: <span class="${resolved ? 'debug-true' : 'debug-false'}">${resolved}</span>`);
     }
     const images = normalizeParagraphImages(para);
     if (images.length > 0) {
@@ -2063,6 +2285,14 @@ function displayParagraph(id, options = {}) {
         gameState.currentParagraph = id;
         if (!gameState.visited.includes(id)) gameState.visited.push(id);
         if (para.addTags) para.addTags.forEach(tag => addTag(tag));
+        const nodeAddItems = Array.isArray(para.addItem) ? para.addItem : (para.addItem ? [para.addItem] : []);
+        nodeAddItems.forEach(item => {
+            if (typeof item !== 'string' || !item.trim()) return;
+            if (!gameState.inventory.includes(item)) {
+                gameState.inventory.push(item);
+                showNotification(`📦 Получено: ${item}`);
+            }
+        });
         if (para.addReputation) applyReputationOnce(id, para.addReputation);
         if (para.setQuest) applyQuestUpdates(para.setQuest);
     }
@@ -2082,6 +2312,12 @@ function displayParagraph(id, options = {}) {
     let textHtml = '';
     textHtml += renderCombatPanel(para);
     textHtml += renderParagraphText(para.text);
+    const autoCheckResult = para.autoCheck
+        ? gameState.flags?.autoChecks?.[id]
+        : null;
+    if (autoCheckResult) {
+        textHtml += renderAutoCheckResultNote(para, autoCheckResult);
+    }
 
     if (para.conditionalText && hasTags(para.conditionalText.requires)) {
         textHtml += renderParagraphText(para.conditionalText.text, isDebugMode ? 'debug-conditional-visible' : '');
@@ -2285,6 +2521,9 @@ function displayParagraph(id, options = {}) {
     contentEditorController?.showParagraph(id);
     const story = document.getElementById('story-text');
     story.focus({ preventScroll: true });
+    if (applyEffects && para.autoCheck && !gameState.flags?.autoChecks?.[id]) {
+        runParagraphAutoCheck(id, para);
+    }
 }
 
 // ============ UI ОБНОВЛЕНИЯ ============
@@ -2435,6 +2674,12 @@ function updateProgressDisplay() {
     const merits = meritTags.filter(hasRequirement).length;
     const hasGuarantee = guaranteeTags.some(hasRequirement);
     const character = getSelectedCharacter();
+    const storyHeroHp = syncStoryHeroHp();
+    const healthText = character
+        ? (gameState.combat
+            ? `${gameState.combat.heroHp}/${gameState.combat.heroHpMax} HP`
+            : `${storyHeroHp.hp}/${storyHeroHp.max} HP`)
+        : '—';
     const reputation = getNoktikulaReputation();
     const standing = getNoktikulaStanding(reputation);
     const giftModifier = getGiftModifier();
@@ -2444,6 +2689,7 @@ function updateProgressDisplay() {
 
     panel.innerHTML = `
         <div><strong>Персонаж</strong><span>${character ? escapeHtml(character.name) : 'не выбран'}</span></div>
+        <div><strong>Здоровье</strong><span>${healthText}</span></div>
         <div><strong>Ноктикула</strong><span>${formatReputation(reputation)} · ${escapeHtml(standing.label)}</span></div>
         <div><strong>Сила Дара</strong><span>${formatReputation(giftModifier)}</span></div>
         <div><strong>Жетоны</strong><span>${merits}/5</span></div>

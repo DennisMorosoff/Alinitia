@@ -102,6 +102,19 @@ function readImageFiles() {
     return fs.readdirSync(IMAGES_DIR);
 }
 
+function isValidDamageFormula(value) {
+    if (typeof value === 'number') return Number.isFinite(value) && value >= 0;
+    if (typeof value === 'string') {
+        return /^\d*d\d+(?:\s*[+-]\s*\d+)?$/i.test(value.trim());
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const count = Number(value.count ?? value.dice);
+        const sides = Number(value.sides);
+        return Number.isFinite(count) && count > 0 && Number.isFinite(sides) && sides > 0;
+    }
+    return false;
+}
+
 // ============ СБОР И ПРОВЕРКА ОДНОГО ФАЙЛА ============
 function lintDocument(doc, label, startId) {
     const isMain = label === DATA_FILE;
@@ -248,6 +261,7 @@ function lintDocument(doc, label, startId) {
     const setQuestIds = new Set();
     const requiresQuestIds = new Set();
     const combatNodes = [];
+    const skillCheckTargets = new Set();
 
     // --- обход узлов ---
     for (const id of ids) {
@@ -292,6 +306,24 @@ function lintDocument(doc, label, startId) {
                 for (const update of asArray(block.setQuest)) if (update?.id) setQuestIds.add(update.id);
             }
             if (block.labelVariants) relabelWarn('структура', `${blockWhere}: labelVariants у условного текста не поддерживаются движком`);
+        }
+
+        if (para.autoCheck != null) {
+            const autoCheck = para.autoCheck;
+            if (!autoCheck || typeof autoCheck !== 'object' || Array.isArray(autoCheck)) {
+                relabel('проверки', `${where}: autoCheck должен быть объектом`);
+            } else {
+                if (typeof autoCheck.skill !== 'string' || !autoCheck.skill.trim()) {
+                    relabel('проверки', `${where}.autoCheck: нет skill`);
+                }
+                const dc = Number(autoCheck.dc);
+                if (!Number.isInteger(dc) || dc < 1 || dc > 60) {
+                    relabel('проверки', `${where}.autoCheck.dc должен быть целым числом 1–60`);
+                }
+                if (autoCheck.damage != null && !isValidDamageFormula(autoCheck.damage)) {
+                    relabel('проверки', `${where}.autoCheck.damage должен быть формулой вроде 5d10 или числом`);
+                }
+            }
         }
 
         const choices = para.choices;
@@ -408,7 +440,14 @@ function lintDocument(doc, label, startId) {
                     relabelInfo('проверки', `${choiceWhere}: нет failTarget — провал вернёт на «${choice.target || '?'}»`);
                 }
                 for (const field of ['failTarget', 'criticalSuccessTarget', 'criticalFailureTarget']) {
-                    if (check[field]) addLink(id, `skillCheck.${field}`, check[field]);
+                    if (check[field]) {
+                        addLink(id, `skillCheck.${field}`, check[field]);
+                        skillCheckTargets.add(check[field]);
+                    }
+                }
+                if (choice.target) skillCheckTargets.add(choice.target);
+                if (check.damage != null && !isValidDamageFormula(check.damage)) {
+                    relabel('проверки', `${choiceWhere}: skillCheck.damage должен быть формулой вроде 5d10 или числом`);
                 }
             }
 
@@ -427,6 +466,26 @@ function lintDocument(doc, label, startId) {
         // боевой узел
         if (para.combat != null) {
             lintCombat(para.combat, where, id);
+        }
+    }
+
+    // --- текстовые обещания проверок и урона без механики ---
+    for (const id of ids) {
+        const para = ps[id];
+        if (!para || typeof para !== 'object' || para.combat) continue;
+        const narrative = [
+            para.text,
+            para.conditionalText?.text,
+            ...asArray(para.conditionalTexts).map(block => block?.text)
+        ].filter(text => typeof text === 'string').join('\n');
+        if (!narrative.trim()) continue;
+        if (/Параметры боя|Быстрый исход|Броски делаете сами|Раунд\s+\d/i.test(narrative)) continue;
+        const promisesDamage = /(получаете|получите|получает)\b[^<\n.]{0,80}\b\d*d\d+\b[^<\n.]{0,60}урон/i.test(narrative);
+        const promisesCheck = /(проверка|спасбросок|бросок|бросьте)\b[^<\n.]{0,100}\bDC\s*\d+/i.test(narrative)
+            || /DC\s*\d+\b[^<\n.]{0,100}(уполовин|половин)/i.test(narrative);
+        if ((promisesDamage || promisesCheck) && !para.autoCheck && !skillCheckTargets.has(id)) {
+            relabelWarn('механики',
+                `${nodeLabel(id)}: текст обещает проверку или урон, но у узла нет autoCheck и входящего skillCheck`);
         }
     }
 
